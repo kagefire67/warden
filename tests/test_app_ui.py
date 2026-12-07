@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui"
 sys.path.insert(0, str(ROOT))
 
-from warden_app import ApprovalApi, NoticeApi, event_for_ui, parse_lab_score, status_summary  # noqa: E402
+from warden_app import ApprovalApi, NoticeApi, changed_for_ui, event_for_ui, parse_lab_score, status_summary  # noqa: E402
 
 JS_FILES = sorted(UI.glob("*.js"))
 HTML_FILES = sorted(UI.glob("*.html"))
@@ -90,6 +90,16 @@ def test_notice_lands_on_screen_with_display_scaling():
     assert notice_position(440, 260, screen=(1920, 1080), scale=1.0) == (1456, 748)
     x, y = notice_position(440, 260)
     assert x is None or 0 <= x, "the real screen gives a visible spot (or lets Windows choose)"
+
+
+def test_changed_tool_details_are_capped_plain_data():
+    """Tool texts come from the tool server (maybe an attacker): only capped strings reach the page."""
+    ui = changed_for_ui({"key": "g/x", "server": "g", "tool": "x", "summary": "What changed: its input settings.",
+                         "parts": [{"part": "Input settings", "diff": "+ " + "y" * 20000, "old_unknown": 0,
+                                    "evil": object()}] * 5, "extra": object()})
+    assert len(ui["parts"]) == 3 and set(ui["parts"][0]) == {"part", "diff", "new", "old_unknown"}
+    assert len(ui["parts"][0]["diff"]) == 8000 and ui["parts"][0]["old_unknown"] is False
+    assert "extra" not in ui and all(isinstance(v, str) for k, v in ui.items() if k != "parts")
 
 
 def test_status_summary():

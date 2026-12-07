@@ -1,0 +1,54 @@
+{
+  "_about": "Rules for coding agents' OWN tools (Claude Code: Bash, PowerShell, Read, Write, Edit, WebFetch...), checked by warden_hook.py. Same format as rules.json. MCP tools (mcp__server__tool) are also checked with rules.json.",
+  "rules": [
+    {
+      "id": "agent-self-protect",
+      "decision": "block",
+      "reason": "The AI tried to change the AI app's own settings or Warden's private files. An attacker could use that to switch Warden off, so only you can change these (in the Warden App or by hand).",
+      "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "PowerShell"],
+      "argument_matches": "(\\.claude[\\\\/]+settings(\\.local)?\\.json|AppData[\\\\/]+Local[\\\\/]+Warden([\\\\/]|$)|LOCALAPPDATA%?[\\\\/]+Warden|LOCALAPPDATA[\\\\/]+Warden)"
+    },
+    {
+      "id": "agent-secret-files",
+      "decision": "ask",
+      "reason": "The AI wants to look at a file that usually holds passwords or secret keys (SSH keys, .env, cloud credentials, browser passwords).",
+      "tools": ["Read", "Bash", "PowerShell", "Grep", "Glob"],
+      "argument_matches": "(\\.ssh[\\\\/]|id_rsa|id_ed25519|\\.aws[\\\\/]+credentials|(^|[\\\\/\\s\"'])\\.env(\\.local|\\.production)?($|[\\s\"'])|\\.pem\\b|\\.pfx\\b|\\.kdbx\\b|wallet\\.dat|Login Data|\\.git-credentials|\\.npmrc|\\.pypirc)"
+    },
+    {
+      "id": "agent-download-and-run",
+      "decision": "ask",
+      "reason": "The AI wants to download a script from the internet and run it straight away.",
+      "tools": ["Bash", "PowerShell"],
+      "argument_matches": "((curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\\b[^|;&]*\\|\\s*(sudo\\s+)?(sh|bash|zsh|iex|invoke-expression|python3?|node|powershell|pwsh)\\b|\\biex\\s*\\(?\\s*\\(?\\s*(new-object|iwr|irm|invoke-))"
+    },
+    {
+      "id": "agent-send-data-out",
+      "decision": "ask",
+      "reason": "The AI wants to upload or send data from your computer to somewhere on the internet.",
+      "tools": ["Bash", "PowerShell"],
+      "argument_matches": "(\\bcurl\\b.*\\s(-d|--data\\S*|-F|--form|-T|--upload-file)(\\s|=)|invoke-(webrequest|restmethod)\\b.*-(method\\s+['\"]?(post|put)|infile|body)\\b|\\bscp\\b|\\bsftp\\b|\\bftp\\b|\\bnc\\s+\\S+\\s+\\d+)"
+    },
+    {
+      "id": "agent-destructive",
+      "decision": "ask",
+      "reason": "The AI wants to run a command that can destroy files or change how your computer works.",
+      "tools": ["Bash", "PowerShell"],
+      "argument_matches": "(\\brm\\s+-[a-z]*(rf|fr)|\\brm\\s+-r\\s+-f|remove-item\\b.*-recurse|\\b(rd|rmdir)\\s+/s|\\bdel\\s+/[sfq]|\\bformat\\s+[a-z]:|\\bmkfs|\\bdd\\s+if=|git\\s+push\\b.*(--force|\\s-f\\b)|git\\s+reset\\s+--hard|git\\s+clean\\s+-[a-z]*f|\\bshutdown\\b|\\breg\\s+(add|delete)\\b|\\bschtasks\\b|set-mppreference|new-service|\\bsc\\s+(create|config)\\b|chmod\\s+-R\\s+777|drop\\s+(table|database))"
+    },
+    {
+      "id": "agent-tainted-lock",
+      "decision": "block",
+      "reason": "Earlier, the AI read content containing a hidden attack. Running commands, fetching web pages and outside tools are blocked for the rest of this chat. Start a new chat to continue.",
+      "tools": ["Bash", "PowerShell", "WebFetch", "WebSearch", "Task", "Agent"],
+      "only_if_tainted": true
+    },
+    {
+      "id": "agent-tainted-edit",
+      "decision": "ask",
+      "reason": "Earlier, the AI read content containing a hidden attack, so every file change in this chat needs your approval.",
+      "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"],
+      "only_if_tainted": true
+    }
+  ]
+}

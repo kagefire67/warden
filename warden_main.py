@@ -5,6 +5,7 @@ Entry point of the INSTALLED Warden (both .exe files are built from this file).
     warden-gateway.exe                  the gateway an AI app starts (talks MCP over stdin/stdout)
     warden-gateway.exe lab [--ai]       run the Attack Lab
     warden-gateway.exe lab-server       the Attack Lab's fake tool server (started by the lab)
+    warden-gateway.exe hook             Claude Code's hook (checks its own tools; JSON on stdin/stdout)
     warden-gateway.exe add-server ...   same as "python add_server.py ..."
     warden-gateway.exe view-log ...     same as "python view_log.py ..."
     warden-gateway.exe unprotect-all    give every AI app its tools back (run by the uninstaller)
@@ -28,6 +29,9 @@ def run_mode(mode: str, rest: list[str]) -> int:
     elif mode == "lab-server":
         import lab_server
         lab_server.mcp.run()
+    elif mode == "hook":                         # Claude Code asks Warden before/after each action
+        import warden_hook
+        return warden_hook.main(rest)
     elif mode == "add-server":
         import add_server
         return add_server.main()

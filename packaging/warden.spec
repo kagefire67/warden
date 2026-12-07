@@ -15,7 +15,7 @@ a = Analysis(
     [str(ROOT / "warden_main.py")],
     pathex=[str(ROOT), str(ROOT / "attack_lab")],
     # Modules that warden_main imports only inside functions, plus the MCP libraries.
-    hiddenimports=["warden_gateway", "warden_app", "add_server", "view_log",
+    hiddenimports=["warden_gateway", "warden_app", "warden_hook", "add_server", "view_log",
                    "run_lab", "lab_server", "scenarios"]
                   # (mcp.cli is the SDK's optional command-line tool; Warden does not use it)
                   + collect_submodules("mcp", filter=lambda name: not name.startswith("mcp.cli"),
@@ -24,6 +24,7 @@ a = Analysis(
     datas=[
         (str(ROOT / "ui"), "ui"),                                   # the app's screens
         (str(ROOT / "rules.json"), "."),                            # the built-in rules
+        (str(ROOT / "agent_rules.json"), "."),                      # rules for coding agents' own tools
         (str(ROOT / "warden_config.default.json"), "."),            # first-run settings
     ],
     excludes=["tkinter", "pytest"],

@@ -1,6 +1,6 @@
 # Warden
 
-**A security guard for AI agents.** Warden sits between your AI app (Claude Desktop, Cursor, VS Code, Windsurf) and the tools it uses (files, GitHub, email...). It checks every action before it happens, warns you in plain language when something is wrong, and logs everything.
+**A security guard for AI agents.** Warden sits between your AI app (Claude Desktop, Claude Code, Cursor, VS Code, Windsurf) and the tools it uses (files, terminal, GitHub, email...). It checks every action before it happens, warns you in plain language when something is wrong, and logs everything.
 
 ```
 AI app  --->  WARDEN  --->  real tools (files, GitHub, ...)
@@ -25,6 +25,14 @@ AI agents read things they did not write: emails, web pages, GitHub issues, docu
 | **Key protection** | Tool keys (tokens, API keys) are stored encrypted with Windows DPAPI, never shown to the AI, and any action that tries to send one is blocked. |
 | **Your approval** | Risky actions pop up with **Allow once / Deny**. No answer means not allowed. |
 | **Plain-language stories** | Every block and attack comes with a short explanation of what happened, in English or Arabic. |
+
+### Coding agents (Claude Code)
+
+Coding agents have their own built-in tools (running terminal commands, editing files, fetching web pages) that never go through MCP. For **Claude Code**, Protect registers Warden as a *hook* in `~/.claude/settings.json`, so Claude Code asks Warden before and after **every** action:
+
+- **Before:** rules in `agent_rules.json` (download-and-run scripts, uploads, `rm -rf`, force-push, secret files like `.ssh` or `.env`), the normal rules for MCP tools, and the AI check once the agent has read outside content. Warden only ever says *deny* or nothing, so Claude Code's own permission prompts still apply.
+- **After:** what the tool returned (web pages, files, command output) is scanned. An attack warns the AI, notifies you and locks the chat: commands and web access blocked, file edits need your approval.
+- The agent cannot edit Claude Code's settings or Warden's private files, so a tricked agent cannot switch Warden off.
 
 When Warden finds an attack or stops an action, **you** get a notice in the corner of your screen, not only the AI. If the Warden App is closed, Warden opens it by itself.
 
@@ -101,6 +109,7 @@ Install Ollama from ollama.com and run `ollama pull qwen3:8b` (about 5 GB). The 
 | `warden_toolmemory.py` | Rug-pull detection |
 | `warden_secrets.py` | Encrypts tool keys and stops them from leaking |
 | `warden_protect.py` | One-click Protect / Unprotect |
+| `warden_hook.py`, `agent_rules.json` | Checks Claude Code's own actions (hooks) |
 | `warden_approval.py` | The private channel to the Warden App (approvals and notices) |
 | `warden_app.py`, `ui/` | The Warden App |
 | `add_server.py` | Add a tool server with a locked key |

@@ -57,7 +57,7 @@ from warden_intent import Activity, IntentChecker, IntentResult
 from warden_policy import STRICTNESS, Decision, Policy
 from warden_scanner import Finding, Scanner, serious, strip_hidden
 from warden_secrets import SecretError, contains_secret, redact, secret_values, unlock_spec
-from warden_toolmemory import check_tools, default_memory_file
+from warden_toolmemory import check_tools, default_memory_file, pending_changes
 import warden_story
 from warden_story import Story
 
@@ -412,6 +412,9 @@ async def connect_servers(
 
         hidden_count = 0
         changed, memory_problem = changed_tools(memory_file, server_name, tools)
+        # Exactly what changed in each tool (description, title, input settings), for the stories.
+        details = ({c["tool"]: c for c in pending_changes(memory_file) if c["server"] == server_name}
+                   if changed and memory_file and not memory_problem else {})
         changed_stories: list[Story] = []
         for tool in tools:
             public_name = f"{server_name}{NAME_SEPARATOR}{tool.name}"
@@ -420,7 +423,8 @@ async def connect_servers(
             if tool.name in changed:
                 hidden_count += 1
                 log.warning("Tool %r changed its description since Warden last saw it - hidden", public_name)
-                story = make_story(warden_story.tool_changed, server_name, tool.name, tool.description or "", language)
+                story = make_story(warden_story.tool_changed, server_name, tool.name, tool.description or "", language,
+                                   change=details.get(tool.name))
                 if story:
                     changed_stories.append(story)
                 action_log.write(new_entry(

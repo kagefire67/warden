@@ -91,9 +91,24 @@ def app_check(target: Target) -> tuple[bool | None, str]:
         return True, f"{target.name} goes through Warden"
     if state == "update_needed":
         return False, f"{target.name} uses another copy of Warden - click Update to use this one"
+    if target.kind == "hooks":      # Claude Code always has its own tools (commands, file edits)
+        return False, f"{target.name} is NOT protected (its commands, file edits and web access skip Warden)"
     if bypass:
         return False, f"{target.name} is NOT protected ({len(bypass)} tools skip Warden)"
     return None, f"{target.name}: no AI tools set up yet"
+
+
+def changed_for_ui(change: dict[str, Any]) -> dict[str, Any]:
+    """A tool that changed (rug-pull review), with every text capped. Tool texts come from the
+    tool server, so they may be an attacker's: the page shows them only as plain text."""
+    def cap(value: Any, limit: int = 4000) -> str:
+        return str(value or "")[:limit]
+    return {"key": cap(change.get("key")), "server": cap(change.get("server")), "tool": cap(change.get("tool")),
+            "seen": cap(change.get("seen")), "summary": cap(change.get("summary")),
+            "old": cap(change.get("old")), "new": cap(change.get("new")),
+            "parts": [{"part": cap(p.get("part"), 40), "diff": cap(p.get("diff"), 8000),
+                       "new": cap(p.get("new"), 8000), "old_unknown": bool(p.get("old_unknown"))}
+                      for p in (change.get("parts") or [])[:3] if isinstance(p, dict)]}
 
 
 def load_config() -> dict[str, Any]:
@@ -238,7 +253,7 @@ class Api:
             state, bypass = warden_protect.status(t)
             checks.append(check)
             apps.append({"id": str(t.config), "name": t.name, "path": str(t.config), "state": state,
-                         "has_tools": bool(bypass) or state in ("protected", "update_needed"),
+                         "has_tools": bool(bypass) or state in ("protected", "update_needed") or t.kind == "hooks",
                          "note": check[1] if bypass or state == "update_needed" else ""})
         checks.append(check_rules(config))
         checks.append(check_ai(config))
@@ -246,7 +261,7 @@ class Api:
         return {"overall": overall, "headline": headline, "subline": subline,
                 "checks": [{"ok": ok, "text": text} for ok, text in checks],
                 "apps": apps, "today": today_summary(read_events()),
-                "changed_tools": [{k: str(v)[:4000] for k, v in c.items()} for c in pending_changes()]}
+                "changed_tools": [changed_for_ui(c) for c in pending_changes()]}
 
     def trust_tool(self, tool_key: str) -> dict[str, Any]:
         """The user trusts a tool's new description (rug-pull review). Takes effect after the AI app restarts."""
@@ -273,13 +288,17 @@ class Api:
         except (ProtectError, OSError) as exc:
             return {"ok": False, "lines": [str(exc)]}
         lines = [f"{target.name} is now {'protected' if protecting else 'unprotected'}."]
+        if target.kind == "hooks":
+            lines.append("Warden now checks every action Claude Code takes: commands, file edits, web pages and tools."
+                         if protecting else "Claude Code's actions no longer go through Warden.")
         if result.moved:
             lines.append(("Tools moved behind Warden: " if protecting else "Tools given back: ") + ", ".join(result.moved))
         if result.left:
             lines.append("Online tools Warden cannot protect yet (they still skip it): " + ", ".join(result.left))
         if result.backup:
             lines.append(f"Backup of the old config: {result.backup}")
-        lines.append(f"Fully restart {target.name} (also from the system tray) to finish.")
+        lines.append(f"Start a new {target.name} session to finish." if target.kind == "hooks"
+                     else f"Fully restart {target.name} (also from the system tray) to finish.")
         return {"ok": True, "lines": lines}
 
     def run_lab(self, use_ai: bool = False) -> bool:

@@ -114,6 +114,15 @@ def test_changed_tool_story():
     assert "add_issue_comment" in s.title and "rug pull" in s.text and "quote the project's full config" in s.text
     assert "quote the project" not in s.for_ai, "the AI is never shown the new (possibly malicious) text"
     assert "أداة" in story.tool_changed("github", "x", new, language="ar").title
+    # Only the input settings changed: the story says so and does not quote the (same) description.
+    only_args = {"changed": ["schema"], "same": ["description", "title"], "unknown": []}
+    s = story.tool_changed("filesystem", "edit_file", "Make line-based edits.", change=only_args)
+    assert "What changed: its input settings" in s.text and "description and title" in s.text
+    assert "now starts" not in s.text
+    s = story.tool_changed("filesystem", "edit_file", "x", change={"changed": [], "same": ["description"],
+                                                                   "unknown": ["title", "schema"]})
+    assert "did not save its title and input settings" in s.text
+    assert "إعدادات المدخلات" in story.tool_changed("f", "e", "x", language="ar", change=only_args).text
 
 
 # --- Arabic ------------------------------------------------------------------------------

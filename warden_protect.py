@@ -58,6 +58,7 @@ class Target:
     config: Path       # the app's MCP config file (may not exist yet)
     servers_key: str = "mcpServers"   # VS Code uses "servers"
     vscode_style: bool = False        # VS Code entries need "type": "stdio"
+    kind: str = "mcp"                 # "mcp" = move tool servers; "hooks" = Claude Code hooks (see below)
 
 
 @dataclass
@@ -83,6 +84,8 @@ def detect_targets() -> list[Target]:
     existing = [p for p in claude if p.exists()]
     for path in existing or claude[:1]:
         targets.append(Target("Claude Desktop", "claude_desktop", path))
+    if (home / ".claude").is_dir():
+        targets.append(Target("Claude Code", "claude_code", home / ".claude" / "settings.json", kind="hooks"))
     if (home / ".cursor").is_dir():
         targets.append(Target("Cursor", "cursor", home / ".cursor" / "mcp.json"))
     if Path(appdata, "Code", "User").is_dir():
@@ -141,7 +144,10 @@ def backup(target: Target, data: dict[str, Any], backup_dir: Path) -> str | None
         return None
     backup_dir.mkdir(parents=True, exist_ok=True)
     dest = backup_dir / f"{target.key}-{datetime.now():%Y%m%d-%H%M%S-%f}.json"
-    safe = {**data, target.servers_key: lock_servers(data.get(target.servers_key))}
+    if target.kind == "hooks":
+        safe = lock_spec(data)          # Claude Code settings can hold keys in "env": lock those
+    else:
+        safe = {**data, target.servers_key: lock_servers(data.get(target.servers_key))}
     write_json(dest, safe)
     return str(dest)
 
@@ -178,6 +184,8 @@ def status(target: Target) -> tuple[str, list[str]]:
         data = read_json(target.config, {})
     except ProtectError:
         return "unreadable", []
+    if target.kind == "hooks":
+        return hooks_status(data), []
     servers = data.get(target.servers_key) or {}
     wardens = [s for s in servers.values() if is_warden(s)]
     bypass = [n for n, s in servers.items() if not is_warden(s)]
@@ -192,6 +200,8 @@ def protect(target: Target, home: Path | None = None, servers_file: Path | None 
     home = home or warden_home()
     servers_file = servers_file or default_servers_file()
     records_file = home / "protected.json"
+    if target.kind == "hooks":
+        return protect_hooks(target, home)
 
     data = read_json(target.config, {})                 # raises if broken -> nothing changed
     if not isinstance(data, dict):
@@ -235,6 +245,8 @@ def unprotect(target: Target, home: Path | None = None, servers_file: Path | Non
     home = home or warden_home()
     servers_file = servers_file or default_servers_file()
     records_file = home / "protected.json"
+    if target.kind == "hooks":
+        return unprotect_hooks(target, home)
 
     data = read_json(target.config, {})
     if not isinstance(data, dict):
@@ -277,6 +289,90 @@ def unprotect_all(targets: list[Target] | None = None, home: Path | None = None,
         except (ProtectError, OSError) as exc:
             lines.append(f"{target.name}: could not unprotect ({exc})")
     return lines
+
+
+# ---------------------------------------------------------------------------
+# Claude Code: hooks instead of moving servers
+# ---------------------------------------------------------------------------
+# Claude Code (and this is true of most coding agents) has its OWN tools - terminal commands,
+# file edits, web fetches - that never go through MCP, so the gateway cannot see them.
+# Instead, Protect registers Warden (warden_hook.py) as a "hook" in ~/.claude/settings.json:
+# Claude Code then asks Warden before (PreToolUse) and after (PostToolUse) EVERY tool it uses,
+# its MCP tools included. Nothing is moved, so Unprotect only removes Warden's hook entries.
+
+HOOK_EVENTS = {"PreToolUse": 180, "PostToolUse": 60}     # event -> seconds Claude Code waits for Warden
+
+
+def hook_command() -> str:
+    """The command line Claude Code runs. Forward slashes + quotes work in cmd and in Git Bash."""
+    if warden_paths.INSTALLED:
+        return f'"{warden_paths.GATEWAY_EXE.as_posix()}" hook'
+    command, _ = warden_paths.gateway_command()
+    return f'"{Path(command).as_posix()}" "{(warden_paths.CODE_DIR / "warden_hook.py").as_posix()}"'
+
+
+def is_warden_hook(hook: Any) -> bool:
+    command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
+    return "warden_hook" in command or ("warden-gateway" in command and command.rstrip().endswith(" hook"))
+
+
+def _without_warden(groups: Any) -> list[Any]:
+    """An event's hook groups with every Warden hook taken out (other people's hooks are kept)."""
+    out = []
+    for group in groups if isinstance(groups, list) else []:
+        if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+            others = [h for h in group["hooks"] if not is_warden_hook(h)]
+            if not others:
+                continue
+            group = {**group, "hooks": others}
+        out.append(group)
+    return out
+
+
+def hooks_status(data: Any) -> str:
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    if not isinstance(hooks, dict):
+        return "not_protected"
+    mine = hook_command()
+    found = {event: [h.get("command") for g in (hooks.get(event) or []) if isinstance(g, dict)
+                     for h in (g.get("hooks") or []) if is_warden_hook(h)] for event in HOOK_EVENTS}
+    if all(mine in commands for commands in found.values()):
+        return "protected"
+    return "update_needed" if any(found.values()) else "not_protected"
+
+
+def protect_hooks(target: Target, home: Path) -> Result:
+    data = read_json(target.config, {})
+    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+        raise ProtectError(f"{target.config.name} has an unexpected format, so Warden did not change it.")
+    result = Result(backup=backup(target, data, home / "backups"))
+    hooks = dict(data.get("hooks") or {})
+    for event, seconds in HOOK_EVENTS.items():
+        hooks[event] = _without_warden(hooks.get(event)) + [
+            {"matcher": "*", "hooks": [{"type": "command", "command": hook_command(), "timeout": seconds}]}]
+    data["hooks"] = hooks
+    write_json(target.config, data)
+    return result
+
+
+def unprotect_hooks(target: Target, home: Path) -> Result:
+    data = read_json(target.config, {})
+    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+        raise ProtectError(f"{target.config.name} has an unexpected format, so Warden did not change it.")
+    if not target.config.exists():
+        return Result()
+    result = Result(backup=backup(target, data, home / "backups"))
+    hooks = {}
+    for event, groups in (data.get("hooks") or {}).items():
+        kept = _without_warden(groups)
+        if kept:
+            hooks[event] = kept
+    if hooks:
+        data["hooks"] = hooks
+    else:
+        data.pop("hooks", None)
+    write_json(target.config, data)
+    return result
 
 
 def _same_server(saved: Any, spec: dict[str, Any]) -> bool | None:

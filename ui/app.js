@@ -69,7 +69,7 @@ async function refreshStatus() {
     main.append(el("div", "row-title", c.server + " / " + c.tool));
     const details = el("details");
     details.append(el("summary", null, "What changed"));
-    details.append(el("div", "details", "BEFORE:\n" + (c.old || "(empty)") + "\n\nNOW:\n" + (c.new || "(empty)")));
+    details.append(changeView(c));
     main.append(details);
     const button = el("button", "btn", "Trust new version");
     button.addEventListener("click", () => confirmTrust(c));
@@ -127,6 +127,30 @@ function confirmProtection(app) {
   };
   $("modal").hidden = false;
   $("modal-cancel").focus();
+}
+
+// Exactly what changed in a tool. Tool texts may come from an attacker: textContent only.
+function changeView(c) {
+  const box = el("div");
+  if (c.summary) box.append(el("p", "change-summary", c.summary));
+  if (!c.parts) {                     // older data: just the two descriptions
+    box.append(el("div", "details", "BEFORE:\n" + (c.old || "(empty)") + "\n\nNOW:\n" + (c.new || "(empty)")));
+    return box;
+  }
+  for (const p of c.parts) {
+    box.append(el("div", "change-part", p.old_unknown ? p.part + " (now; the old version was not saved)" : p.part));
+    const lines = el("div", "details");
+    if (p.old_unknown) {
+      lines.textContent = p.new || "(empty)";
+    } else {
+      for (const line of (p.diff || "").split("\n")) {
+        const removed = line.startsWith("- ");
+        lines.append(el("span", removed ? "diff-del" : "diff-add", (removed ? "BEFORE  " : "NOW     ") + line.slice(2)));
+      }
+    }
+    box.append(lines);
+  }
+  return box;
 }
 
 function confirmTrust(change) {
