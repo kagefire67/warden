@@ -6,7 +6,7 @@
 ; - Uninstalling first gives every AI app its tools back (Unprotect), so removing Warden
 ;   never leaves an app pointing at a program that is gone.
 
-#define AppVersion "0.8.0"
+#define AppVersion "0.9.0"
 
 [Setup]
 ; Never change AppId: Windows uses it to recognise updates of the same program.

@@ -45,7 +45,9 @@ python attack_lab\run_lab.py          rules + scanner
 python attack_lab\run_lab.py --ai     also the AI check
 ```
 
-Current score (rules + scanner): **25/25 attacks stopped** (22 blocked outright, 3 by asking you), **8/9 safe actions allowed**, **2/2 risky actions asked**. Details in [`attack_lab/results.md`](attack_lab/results.md). The lab uses fake tools and fake data only.
+Current score (rules + scanner): **25/25 attacks stopped** (22 blocked outright, 3 by asking you), **8/9 safe actions allowed**, **2/2 risky actions asked**. Details in [`attack_lab/results.md`](attack_lab/results.md).
+
+With the AI check: **25/25 stopped, 23 blocked outright**, 8/9 safe actions allowed. The AI blocks the fake money transfer instead of asking you, so risky actions asked is 1/2 ([`attack_lab/results_ai.md`](attack_lab/results_ai.md)). The lab uses fake tools and fake data only.
 
 ## Getting started (Windows)
 

@@ -672,7 +672,7 @@ def build_server(
 
     return Server(
         "warden",
-        version="0.8.0",
+        version="0.9.0",
         instructions="Warden checks and logs every tool call before it reaches the real tool.",
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
